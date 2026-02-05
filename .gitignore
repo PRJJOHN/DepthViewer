@@ -1,1 +1,9 @@
 Driver/
+build/
+libs/SDL2/docs/
+*.user
+*.suo
+*.db
+*.opendb
+.vs/
+.vscode/
