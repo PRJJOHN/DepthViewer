@@ -4,6 +4,8 @@
 #include <vector>
 #include <mutex>
 #include <string>
+#include <memory>
+#include "CameraVisualizer.hpp"
 
 struct PointCloudData {
     std::vector<float> vertices;
@@ -32,6 +34,11 @@ public:
     void addZoom(float delta) { zoom += delta; zoom = std::max(-10.0f, std::min(zoom, -0.5f)); }
     void addPan(float deltaX, float deltaY) { panX += deltaX; panY += deltaY; }
 
+    // Camera visualizer access
+    CameraVisualizer& getCameraVisualizer() { return *cameraVisualizer_; }
+    void setCameraVisualizerEnabled(bool enabled) { cameraVisualizerEnabled_ = enabled; }
+    bool isCameraVisualizerEnabled() const { return cameraVisualizerEnabled_; }
+
 private:
     GLuint shaderProgram = 0;
     GLuint VAO = 0;
@@ -49,6 +56,10 @@ private:
     float zoom = -2.0f;
     float panX = 0.0f;
     float panY = 0.0f;
+
+    // Camera visualizer
+    std::unique_ptr<CameraVisualizer> cameraVisualizer_;
+    bool cameraVisualizerEnabled_ = true;
 
     bool loadShaders();
     void updateBuffers();

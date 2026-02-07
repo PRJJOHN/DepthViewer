@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # OpenCV
-set(OpenCV_DIR "D:/lips_metric_project/flutter_vision_win_deps/opencv")
+set(OpenCV_DIR "D:/opencv")
 find_package(OpenCV REQUIRED)
 
 # RealSense (manual setup since no cmake config available)
@@ -70,7 +70,7 @@ if(WIN32)
     )
 
     # Copy OpenCV DLLs
-    set(OPENCV_BIN_DIR "D:/lips_metric_project/flutter_vision_win_deps/opencv/x64/vc16/bin")
+    set(OPENCV_BIN_DIR "D:/opencv/x64/vc16/bin")
     set(OPENCV_DLLS
         opencv_core460.dll
         opencv_highgui460.dll

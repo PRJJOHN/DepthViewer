@@ -1,10 +1,27 @@
 #include "CameraCapture.hpp"
 #include <iostream>
 
-CameraCapture::CameraCapture() = default;
+CameraCapture::CameraCapture() {
+    memset(&depthIntrinsics_, 0, sizeof(depthIntrinsics_));
+    memset(&colorIntrinsics_, 0, sizeof(colorIntrinsics_));
+}
 
 CameraCapture::~CameraCapture() {
     stop();
+}
+
+bool CameraCapture::getDepthIntrinsics(rs2_intrinsics& intrinsics) const {
+    if (!intrinsicsReady_) return false;
+    std::lock_guard<std::mutex> lock(intrinsicsMutex_);
+    intrinsics = depthIntrinsics_;
+    return true;
+}
+
+bool CameraCapture::getColorIntrinsics(rs2_intrinsics& intrinsics) const {
+    if (!intrinsicsReady_) return false;
+    std::lock_guard<std::mutex> lock(intrinsicsMutex_);
+    intrinsics = colorIntrinsics_;
+    return true;
 }
 
 bool CameraCapture::init() {
@@ -59,6 +76,19 @@ void CameraCapture::captureLoop() {
         // Get depth scale
         auto depth_sensor = profile.get_device().first<rs2::depth_sensor>();
         float depth_scale = depth_sensor.get_depth_scale();
+
+        // Get and store intrinsics
+        {
+            std::lock_guard<std::mutex> lock(intrinsicsMutex_);
+            auto depth_stream = profile.get_stream(RS2_STREAM_DEPTH).as<rs2::video_stream_profile>();
+            auto color_stream = profile.get_stream(RS2_STREAM_COLOR).as<rs2::video_stream_profile>();
+            depthIntrinsics_ = depth_stream.get_intrinsics();
+            colorIntrinsics_ = color_stream.get_intrinsics();
+            intrinsicsReady_ = true;
+
+            std::cout << "Depth intrinsics: " << depthIntrinsics_.width << "x" << depthIntrinsics_.height
+                      << ", fx=" << depthIntrinsics_.fx << ", fy=" << depthIntrinsics_.fy << std::endl;
+        }
 
         // Align depth to color
         rs2::align align_to_color(RS2_STREAM_COLOR);

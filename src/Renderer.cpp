@@ -4,7 +4,9 @@
 #include <fstream>
 #include <sstream>
 
-Renderer::Renderer() = default;
+Renderer::Renderer() {
+    cameraVisualizer_ = std::make_unique<CameraVisualizer>();
+}
 
 Renderer::~Renderer() {
     cleanup();
@@ -101,11 +103,19 @@ bool Renderer::init() {
     glPointSize(2.0f);
     glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
 
+    // Initialize camera visualizer
+    if (cameraVisualizer_ && !cameraVisualizer_->init()) {
+        std::cerr << "Warning: Failed to initialize camera visualizer" << std::endl;
+    }
+
     std::cout << "Renderer initialized successfully!" << std::endl;
     return true;
 }
 
 void Renderer::cleanup() {
+    if (cameraVisualizer_) {
+        cameraVisualizer_->cleanup();
+    }
     if (VAO) {
         glDeleteVertexArrays(1, &VAO);
         VAO = 0;
@@ -174,29 +184,33 @@ void Renderer::render(int windowWidth, int windowHeight) {
     glViewport(0, 0, windowWidth, windowHeight);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    if (shaderProgram == 0 || pointcloud.pointCount == 0) {
-        return;
-    }
-
-    // Update buffers if needed
-    updateBuffers();
-
-    glUseProgram(shaderProgram);
-
-    // Create transformation matrices
+    // Create transformation matrices (shared by point cloud and camera visualizer)
     Mat4 model = Mat4::rotateY(rotY * M_PI / 180.0f) * Mat4::rotateX(rotX * M_PI / 180.0f);
     Mat4 view = Mat4::translate(panX, panY, zoom);
     Mat4 projection = Mat4::perspective(45.0f * M_PI / 180.0f,
                                         (float)windowWidth / (float)windowHeight,
                                         0.1f, 100.0f);
 
-    // Set uniforms
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, model.m);
-    glUniformMatrix4fv(viewLoc, 1, GL_FALSE, view.m);
-    glUniformMatrix4fv(projLoc, 1, GL_FALSE, projection.m);
+    // Draw point cloud
+    if (shaderProgram != 0 && pointcloud.pointCount > 0) {
+        // Update buffers if needed
+        updateBuffers();
 
-    // Draw points
-    glBindVertexArray(VAO);
-    glDrawArrays(GL_POINTS, 0, pointcloud.pointCount);
-    glBindVertexArray(0);
+        glUseProgram(shaderProgram);
+
+        // Set uniforms
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, model.m);
+        glUniformMatrix4fv(viewLoc, 1, GL_FALSE, view.m);
+        glUniformMatrix4fv(projLoc, 1, GL_FALSE, projection.m);
+
+        // Draw points
+        glBindVertexArray(VAO);
+        glDrawArrays(GL_POINTS, 0, pointcloud.pointCount);
+        glBindVertexArray(0);
+    }
+
+    // Draw camera visualizer (same transforms as point cloud)
+    if (cameraVisualizerEnabled_ && cameraVisualizer_) {
+        cameraVisualizer_->render(model, view, projection);
+    }
 }

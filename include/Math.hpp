@@ -6,6 +6,47 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+struct Vec3 {
+    float x, y, z;
+
+    Vec3() : x(0), y(0), z(0) {}
+    Vec3(float x, float y, float z) : x(x), y(y), z(z) {}
+
+    Vec3 operator+(const Vec3& other) const {
+        return Vec3(x + other.x, y + other.y, z + other.z);
+    }
+
+    Vec3 operator-(const Vec3& other) const {
+        return Vec3(x - other.x, y - other.y, z - other.z);
+    }
+
+    Vec3 operator*(float scalar) const {
+        return Vec3(x * scalar, y * scalar, z * scalar);
+    }
+
+    float dot(const Vec3& other) const {
+        return x * other.x + y * other.y + z * other.z;
+    }
+
+    Vec3 cross(const Vec3& other) const {
+        return Vec3(
+            y * other.z - z * other.y,
+            z * other.x - x * other.z,
+            x * other.y - y * other.x
+        );
+    }
+
+    float length() const {
+        return std::sqrt(x * x + y * y + z * z);
+    }
+
+    Vec3 normalized() const {
+        float len = length();
+        if (len > 0) return Vec3(x / len, y / len, z / len);
+        return Vec3();
+    }
+};
+
 struct Mat4 {
     float m[16];
 
@@ -69,5 +110,31 @@ struct Mat4 {
             }
         }
         return result;
+    }
+
+    // Transform a Vec3 point (assumes w=1)
+    Vec3 transformPoint(const Vec3& v) const {
+        float x = m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12];
+        float y = m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13];
+        float z = m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14];
+        return Vec3(x, y, z);
+    }
+
+    // Transform a Vec3 direction (ignores translation)
+    Vec3 transformDirection(const Vec3& v) const {
+        float x = m[0] * v.x + m[4] * v.y + m[8] * v.z;
+        float y = m[1] * v.x + m[5] * v.y + m[9] * v.z;
+        float z = m[2] * v.x + m[6] * v.y + m[10] * v.z;
+        return Vec3(x, y, z);
+    }
+
+    // Get translation component
+    Vec3 getTranslation() const {
+        return Vec3(m[12], m[13], m[14]);
+    }
+
+    // Get column as direction vector
+    Vec3 getColumn(int col) const {
+        return Vec3(m[col * 4], m[col * 4 + 1], m[col * 4 + 2]);
     }
 };

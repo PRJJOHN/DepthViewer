@@ -1,5 +1,7 @@
 #include "Application.hpp"
+#include "Math.hpp"
 #include <iostream>
+#include <cmath>
 
 Application::Application() = default;
 Application::~Application() = default;
@@ -33,6 +35,9 @@ bool Application::init() {
         renderer->updatePointCloud(vertices, colors);
     });
 
+    // Initialize camera visualizer at origin with default intrinsics
+    initCameraVisualizer();
+
     std::cout << "Application initialized successfully!" << std::endl;
     return true;
 }
@@ -43,6 +48,7 @@ void Application::run() {
     std::cout << "  - Left Mouse Drag:  Rotate point cloud" << std::endl;
     std::cout << "  - Right Mouse Drag: Pan (translate)" << std::endl;
     std::cout << "  - Mouse Wheel:      Zoom in/out" << std::endl;
+    std::cout << "  - V:                Toggle camera frustum visibility" << std::endl;
     std::cout << "  - ESC:              Exit" << std::endl;
     std::cout << std::endl;
 
@@ -86,6 +92,11 @@ void Application::handleEvents() {
             case SDL_KEYDOWN:
                 if (event.key.keysym.sym == SDLK_ESCAPE) {
                     isRunning = false;
+                } else if (event.key.keysym.sym == SDLK_v) {
+                    // Toggle camera visualizer
+                    bool enabled = !renderer->isCameraVisualizerEnabled();
+                    renderer->setCameraVisualizerEnabled(enabled);
+                    std::cout << "Camera visualizer: " << (enabled ? "ON" : "OFF") << std::endl;
                 }
                 break;
 
@@ -135,10 +146,42 @@ void Application::handleEvents() {
 }
 
 void Application::update() {
-    // Update logic here if needed
+    // Update camera visualizer with real intrinsics when available
+    static bool intrinsicsUpdated = false;
+
+    if (!intrinsicsUpdated && cameraCapture && cameraCapture->hasIntrinsics()) {
+        rs2_intrinsics intrinsics;
+        if (cameraCapture->getDepthIntrinsics(intrinsics)) {
+            Mat4 pose = Mat4::identity();
+            renderer->getCameraVisualizer().updateCamera(pose, intrinsics);
+            intrinsicsUpdated = true;
+            std::cout << "Camera visualizer updated with real intrinsics" << std::endl;
+        }
+    }
 }
 
 void Application::render() {
     renderer->render(window->getWidth(), window->getHeight());
     window->swapBuffers();
 }
+
+void Application::initCameraVisualizer() {
+    // Default intrinsics for D415 at 640x480
+    rs2_intrinsics intrinsics;
+    intrinsics.width = 640;
+    intrinsics.height = 480;
+    intrinsics.fx = 597.0f;
+    intrinsics.fy = 597.0f;
+    intrinsics.ppx = 320.0f;
+    intrinsics.ppy = 240.0f;
+    intrinsics.model = RS2_DISTORTION_NONE;
+
+    // Camera at origin, looking along +Z axis (identity pose)
+    Mat4 pose = Mat4::identity();
+
+    auto& visualizer = renderer->getCameraVisualizer();
+    visualizer.updateCamera(pose, intrinsics);
+
+    std::cout << "Camera visualizer initialized at origin" << std::endl;
+}
+
