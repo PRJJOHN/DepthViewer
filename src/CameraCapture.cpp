@@ -4,6 +4,7 @@
 CameraCapture::CameraCapture() {
     memset(&depthIntrinsics_, 0, sizeof(depthIntrinsics_));
     memset(&colorIntrinsics_, 0, sizeof(colorIntrinsics_));
+    memset(&irIntrinsics_, 0, sizeof(irIntrinsics_));
 }
 
 CameraCapture::~CameraCapture() {
@@ -24,6 +25,13 @@ bool CameraCapture::getColorIntrinsics(rs2_intrinsics& intrinsics) const {
     return true;
 }
 
+bool CameraCapture::getIRIntrinsics(rs2_intrinsics& intrinsics) const {
+    if (!intrinsicsReady_) return false;
+    std::lock_guard<std::mutex> lock(intrinsicsMutex_);
+    intrinsics = irIntrinsics_;
+    return true;
+}
+
 bool CameraCapture::init() {
     std::cout << "Initializing RealSense camera..." << std::endl;
 
@@ -31,8 +39,11 @@ bool CameraCapture::init() {
         // Configure streams
         cfg.enable_stream(RS2_STREAM_COLOR, 640, 480, RS2_FORMAT_BGR8, 30);
         cfg.enable_stream(RS2_STREAM_DEPTH, 640, 480, RS2_FORMAT_Z16, 30);
+        // Enable both IR streams for stereo visual odometry
+        cfg.enable_stream(RS2_STREAM_INFRARED, 1, 640, 480, RS2_FORMAT_Y8, 30);  // Left IR
+        cfg.enable_stream(RS2_STREAM_INFRARED, 2, 640, 480, RS2_FORMAT_Y8, 30);  // Right IR
 
-        std::cout << "RealSense camera configured successfully!" << std::endl;
+        std::cout << "RealSense camera configured successfully (with stereo IR)!" << std::endl;
         return true;
     } catch (const rs2::error& e) {
         std::cerr << "RealSense error: " << e.what() << std::endl;
@@ -82,12 +93,23 @@ void CameraCapture::captureLoop() {
             std::lock_guard<std::mutex> lock(intrinsicsMutex_);
             auto depth_stream = profile.get_stream(RS2_STREAM_DEPTH).as<rs2::video_stream_profile>();
             auto color_stream = profile.get_stream(RS2_STREAM_COLOR).as<rs2::video_stream_profile>();
+            auto ir_left_stream = profile.get_stream(RS2_STREAM_INFRARED, 1).as<rs2::video_stream_profile>();
+            auto ir_right_stream = profile.get_stream(RS2_STREAM_INFRARED, 2).as<rs2::video_stream_profile>();
+
             depthIntrinsics_ = depth_stream.get_intrinsics();
             colorIntrinsics_ = color_stream.get_intrinsics();
+            irIntrinsics_ = ir_left_stream.get_intrinsics();
+
+            // Get stereo baseline from extrinsics
+            rs2_extrinsics extrinsics = ir_left_stream.get_extrinsics_to(ir_right_stream);
+            irBaseline_ = std::abs(extrinsics.translation[0]);  // Baseline is X translation
+
             intrinsicsReady_ = true;
 
             std::cout << "Depth intrinsics: " << depthIntrinsics_.width << "x" << depthIntrinsics_.height
                       << ", fx=" << depthIntrinsics_.fx << ", fy=" << depthIntrinsics_.fy << std::endl;
+            std::cout << "IR intrinsics: " << irIntrinsics_.width << "x" << irIntrinsics_.height
+                      << ", fx=" << irIntrinsics_.fx << ", baseline=" << irBaseline_ * 1000 << "mm" << std::endl;
         }
 
         // Align depth to color
@@ -163,6 +185,52 @@ void CameraCapture::captureLoop() {
             // Call callback with point cloud data
             if (pointcloudCallback) {
                 pointcloudCallback(vertices, colors);
+            }
+
+            // Call TSDF callback with raw depth and color data
+            if (tsdfCallback) {
+                const uint16_t* depth_data = reinterpret_cast<const uint16_t*>(depth_frame.get_data());
+                const uint8_t* color_data = reinterpret_cast<const uint8_t*>(color_frame.get_data());
+                tsdfCallback(depth_data, color_data, depth_frame.get_width(), depth_frame.get_height());
+            }
+
+            // Call frame callback with cv::Mat images
+            if (frameCallback) {
+                cv::Mat depth_mat(
+                    cv::Size(depth_frame.get_width(), depth_frame.get_height()),
+                    CV_16UC1,
+                    (void*)depth_frame.get_data(),
+                    cv::Mat::AUTO_STEP
+                );
+                frameCallback(color_image, depth_mat);
+            }
+
+            // Call stereo frame callback with IR images
+            if (stereoFrameCallback) {
+                rs2::video_frame ir_left_frame = frames.get_infrared_frame(1);
+                rs2::video_frame ir_right_frame = frames.get_infrared_frame(2);
+
+                if (ir_left_frame && ir_right_frame) {
+                    cv::Mat depth_mat(
+                        cv::Size(depth_frame.get_width(), depth_frame.get_height()),
+                        CV_16UC1,
+                        (void*)depth_frame.get_data(),
+                        cv::Mat::AUTO_STEP
+                    );
+                    cv::Mat ir_left(
+                        cv::Size(ir_left_frame.get_width(), ir_left_frame.get_height()),
+                        CV_8UC1,
+                        (void*)ir_left_frame.get_data(),
+                        cv::Mat::AUTO_STEP
+                    );
+                    cv::Mat ir_right(
+                        cv::Size(ir_right_frame.get_width(), ir_right_frame.get_height()),
+                        CV_8UC1,
+                        (void*)ir_right_frame.get_data(),
+                        cv::Mat::AUTO_STEP
+                    );
+                    stereoFrameCallback(color_image, depth_mat, ir_left, ir_right);
+                }
             }
         }
 

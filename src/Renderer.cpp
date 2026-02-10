@@ -6,6 +6,7 @@
 
 Renderer::Renderer() {
     cameraVisualizer_ = std::make_unique<CameraVisualizer>();
+    meshRenderer_ = std::make_unique<MeshRenderer>();
 }
 
 Renderer::~Renderer() {
@@ -108,6 +109,11 @@ bool Renderer::init() {
         std::cerr << "Warning: Failed to initialize camera visualizer" << std::endl;
     }
 
+    // Initialize mesh renderer
+    if (meshRenderer_ && !meshRenderer_->init()) {
+        std::cerr << "Warning: Failed to initialize mesh renderer" << std::endl;
+    }
+
     std::cout << "Renderer initialized successfully!" << std::endl;
     return true;
 }
@@ -115,6 +121,9 @@ bool Renderer::init() {
 void Renderer::cleanup() {
     if (cameraVisualizer_) {
         cameraVisualizer_->cleanup();
+    }
+    if (meshRenderer_) {
+        meshRenderer_->cleanup();
     }
     if (VAO) {
         glDeleteVertexArrays(1, &VAO);
@@ -192,7 +201,7 @@ void Renderer::render(int windowWidth, int windowHeight) {
                                         0.1f, 100.0f);
 
     // Draw point cloud
-    if (shaderProgram != 0 && pointcloud.pointCount > 0) {
+    if (pointCloudEnabled_ && shaderProgram != 0 && pointcloud.pointCount > 0) {
         // Update buffers if needed
         updateBuffers();
 
@@ -207,6 +216,11 @@ void Renderer::render(int windowWidth, int windowHeight) {
         glBindVertexArray(VAO);
         glDrawArrays(GL_POINTS, 0, pointcloud.pointCount);
         glBindVertexArray(0);
+    }
+
+    // Draw mesh
+    if (meshEnabled_ && meshRenderer_ && meshRenderer_->hasMesh()) {
+        meshRenderer_->render(model, view, projection);
     }
 
     // Draw camera visualizer (same transforms as point cloud)

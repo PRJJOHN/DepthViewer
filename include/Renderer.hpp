@@ -6,6 +6,7 @@
 #include <string>
 #include <memory>
 #include "CameraVisualizer.hpp"
+#include "MeshRenderer.hpp"
 
 struct PointCloudData {
     std::vector<float> vertices;
@@ -39,6 +40,13 @@ public:
     void setCameraVisualizerEnabled(bool enabled) { cameraVisualizerEnabled_ = enabled; }
     bool isCameraVisualizerEnabled() const { return cameraVisualizerEnabled_; }
 
+    // Mesh renderer access
+    MeshRenderer& getMeshRenderer() { return *meshRenderer_; }
+    void setMeshEnabled(bool enabled) { meshEnabled_ = enabled; }
+    bool isMeshEnabled() const { return meshEnabled_; }
+    void setPointCloudEnabled(bool enabled) { pointCloudEnabled_ = enabled; }
+    bool isPointCloudEnabled() const { return pointCloudEnabled_; }
+
 private:
     GLuint shaderProgram = 0;
     GLuint VAO = 0;
@@ -60,6 +68,11 @@ private:
     // Camera visualizer
     std::unique_ptr<CameraVisualizer> cameraVisualizer_;
     bool cameraVisualizerEnabled_ = true;
+
+    // Mesh renderer
+    std::unique_ptr<MeshRenderer> meshRenderer_;
+    bool meshEnabled_ = true;
+    bool pointCloudEnabled_ = true;
 
     bool loadShaders();
     void updateBuffers();

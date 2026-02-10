@@ -17,6 +17,12 @@ set(REALSENSE2_LIBRARY "${CMAKE_SOURCE_DIR}/Driver/realsense2/lib/x64/realsense2
 # OpenGL
 find_package(OpenGL REQUIRED)
 
+# OpenMP for parallel TSDF integration
+find_package(OpenMP)
+if(OpenMP_CXX_FOUND)
+    message(STATUS "OpenMP found")
+endif()
+
 # GLAD (OpenGL loader)
 set(GLAD_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/src/glad/include")
 set(GLAD_SRC "${CMAKE_SOURCE_DIR}/src/glad/src/glad.c")
@@ -57,6 +63,11 @@ target_link_libraries(${PROJECT_NAME}
     opengl32
 )
 
+# Link OpenMP if available
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(${PROJECT_NAME} OpenMP::OpenMP_CXX)
+endif()
+
 # Copy DLLs to output directory (Windows)
 if(WIN32)
     # Copy RealSense DLLs
@@ -78,6 +89,9 @@ if(WIN32)
         opencv_imgcodecs460.dll
         opencv_videoio460.dll
         opencv_videoio_ffmpeg460_64.dll
+        opencv_calib3d460.dll
+        opencv_features2d460.dll
+        opencv_flann460.dll
     )
 
     foreach(DLL ${OPENCV_DLLS})
