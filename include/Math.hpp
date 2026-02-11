@@ -137,4 +137,22 @@ struct Mat4 {
     Vec3 getColumn(int col) const {
         return Vec3(m[col * 4], m[col * 4 + 1], m[col * 4 + 2]);
     }
+
+    // Inverse for rigid body transforms (rotation + translation only)
+    // Fast inversion assuming orthonormal rotation matrix
+    Mat4 inverse() const {
+        Mat4 inv;
+        // Transpose rotation part (3x3)
+        inv.m[0] = m[0]; inv.m[4] = m[1]; inv.m[8]  = m[2];
+        inv.m[1] = m[4]; inv.m[5] = m[5]; inv.m[9]  = m[6];
+        inv.m[2] = m[8]; inv.m[6] = m[9]; inv.m[10] = m[10];
+
+        // Transform translation by transposed rotation
+        inv.m[12] = -(m[0] * m[12] + m[4] * m[13] + m[8]  * m[14]);
+        inv.m[13] = -(m[1] * m[12] + m[5] * m[13] + m[9]  * m[14]);
+        inv.m[14] = -(m[2] * m[12] + m[6] * m[13] + m[10] * m[14]);
+
+        inv.m[3] = 0; inv.m[7] = 0; inv.m[11] = 0; inv.m[15] = 1;
+        return inv;
+    }
 };

@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # OpenCV
-set(OpenCV_DIR "D:/opencv")
+set(OpenCV_DIR "D:/lips_metric_project/flutter_vision_win_deps/opencv")
 find_package(OpenCV REQUIRED)
 
 # RealSense (manual setup since no cmake config available)
@@ -81,7 +81,7 @@ if(WIN32)
     )
 
     # Copy OpenCV DLLs
-    set(OPENCV_BIN_DIR "D:/opencv/x64/vc16/bin")
+    set(OPENCV_BIN_DIR "D:/lips_metric_project/flutter_vision_win_deps/opencv/x64/vc16/bin")
     set(OPENCV_DLLS
         opencv_core460.dll
         opencv_highgui460.dll
@@ -89,6 +89,8 @@ if(WIN32)
         opencv_imgcodecs460.dll
         opencv_videoio460.dll
         opencv_videoio_ffmpeg460_64.dll
+        opencv_video460.dll
+        opencv_dnn460.dll
         opencv_calib3d460.dll
         opencv_features2d460.dll
         opencv_flann460.dll

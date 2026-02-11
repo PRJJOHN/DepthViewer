@@ -1,0 +1,159 @@
+// DenseDirectTracker helper functions
+// This file contains the remaining implementation
+// To be compiled together with DenseDirectTracker.cpp
+
+#include "DenseDirectTracker.hpp"
+#include <iostream>
+
+void DenseDirectTracker::selectPixels(
+    const cv::Mat& gray,
+    const cv::Mat& depth,
+    const TSDFVolume::Intrinsics& intrinsics,
+    std::vector<cv::Point2i>& pixels,
+    std::vector<float>& intensities,
+    std::vector<cv::Vec3f>& points3D,
+    std::vector<cv::Vec2f>& gradients
+) {
+    pixels.clear();
+    intensities.clear();
+    points3D.clear();
+    gradients.clear();
+
+    // Compute gradients
+    cv::Mat gx, gy;
+    cv::Sobel(gray, gx, CV_32F, 1, 0, 3);
+    cv::Sobel(gray, gy, CV_32F, 0, 1, 3);
+
+    // Grid-based selection for uniform distribution
+    for (int y = 10; y < gray.rows - 10; y += params_.gridSize) {
+        for (int x = 10; x < gray.cols - 10; x += params_.gridSize) {
+            // Find pixel with max gradient in this grid cell
+            float maxGrad = 0;
+            cv::Point2i bestPt;
+
+            for (int dy = 0; dy < params_.gridSize && y + dy < gray.rows - 10; dy++) {
+                for (int dx = 0; dx < params_.gridSize && x + dx < gray.cols - 10; dx++) {
+                    int xx = x + dx;
+                    int yy = y + dy;
+
+                    float gxx = gx.at<float>(yy, xx);
+                    float gyy = gy.at<float>(yy, yy);
+                    float gradMag = std::sqrt(gxx * gxx + gyy * gyy);
+
+                    if (gradMag > maxGrad && gradMag > params_.minGradient) {
+                        maxGrad = gradMag;
+                        bestPt = cv::Point2i(xx, yy);
+                    }
+                }
+            }
+
+            if (maxGrad > params_.minGradient) {
+                // Get depth
+                uint16_t d = depth.at<uint16_t>(bestPt.y, bestPt.x);
+                float depthM = d * 0.001f;
+
+                if (depthM >= params_.minDepth && depthM <= params_.maxDepth) {
+                    // Backproject
+                    float X = (bestPt.x - intrinsics.cx) / intrinsics.fx * depthM;
+                    float Y = (bestPt.y - intrinsics.cy) / intrinsics.fy * depthM;
+                    float Z = depthM;
+
+                    pixels.push_back(bestPt);
+                    intensities.push_back(gray.at<uchar>(bestPt.y, bestPt.x));
+                    points3D.push_back(cv::Vec3f(X, Y, Z));
+                    gradients.push_back(cv::Vec2f(gx.at<float>(bestPt.y, bestPt.x),
+                                                   gy.at<float>(bestPt.y, bestPt.x)));
+
+                    if (pixels.size() >= params_.maxPixels) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    std::cout << "DenseDirect: Selected " << pixels.size() << " pixels with high gradients" << std::endl;
+}
+
+void DenseDirectTracker::buildPyramid(
+    const cv::Mat& gray,
+    std::vector<cv::Mat>& pyramid,
+    std::vector<cv::Mat>& gradX,
+    std::vector<cv::Mat>& gradY
+) {
+    pyramid.clear();
+    gradX.clear();
+    gradY.clear();
+
+    cv::Mat current = gray.clone();
+    for (int i = 0; i < params_.pyramidLevels; i++) {
+        pyramid.push_back(current.clone());
+
+        cv::Mat gx, gy;
+        cv::Sobel(current, gx, CV_32F, 1, 0, 3);
+        cv::Sobel(current, gy, CV_32F, 0, 1, 3);
+        gradX.push_back(gx);
+        gradY.push_back(gy);
+
+        if (i < params_.pyramidLevels - 1) {
+            cv::pyrDown(current, current);
+        }
+    }
+}
+
+void DenseDirectTracker::updateKeyframe(
+    const cv::Mat& gray,
+    const cv::Mat& depth,
+    const TSDFVolume::Intrinsics& intrinsics,
+    const Mat4& pose
+) {
+    keyframe_.gray = gray.clone();
+    keyframe_.depth = depth.clone();
+    keyframe_.pose = pose;
+
+    buildPyramid(gray, keyframe_.grayPyramid, keyframe_.gradX, keyframe_.gradY);
+
+    selectPixels(gray, depth, intrinsics,
+                 keyframe_.pixels,
+                 keyframe_.intensities,
+                 keyframe_.points3D,
+                 keyframe_.gradients);
+}
+
+void DenseDirectTracker::createDebugImage(
+    const cv::Mat& currentGray,
+    const Mat4& pose,
+    const TSDFVolume::Intrinsics& intrinsics
+) {
+    if (currentGray.channels() == 1) {
+        cv::cvtColor(currentGray, debugImage_, cv::COLOR_GRAY2BGR);
+    } else {
+        debugImage_ = currentGray.clone();
+    }
+
+    // Draw selected pixels
+    for (size_t i = 0; i < keyframe_.pixels.size(); i += 10) {  // Draw every 10th
+        const cv::Vec3f& pt3D = keyframe_.points3D[i];
+
+        // Transform and project
+        cv::Vec3f transformed(
+            pose.m[0] * pt3D[0] + pose.m[4] * pt3D[1] + pose.m[8] * pt3D[2] + pose.m[12],
+            pose.m[1] * pt3D[0] + pose.m[5] * pt3D[1] + pose.m[9] * pt3D[2] + pose.m[13],
+            pose.m[2] * pt3D[0] + pose.m[6] * pt3D[1] + pose.m[10] * pt3D[2] + pose.m[14]
+        );
+
+        if (transformed[2] > params_.minDepth && transformed[2] < params_.maxDepth) {
+            cv::Point2f proj = project(transformed, intrinsics);
+            if (isVisible(proj, debugImage_.size())) {
+                cv::circle(debugImage_, proj, 2, cv::Scalar(0, 255, 0), -1);
+            }
+        }
+    }
+
+    // Add text
+    char text[256];
+    snprintf(text, sizeof(text), "Pixels: %d, RMSE: %.2f",
+             lastResidualCount_, lastRMSE_);
+    cv::putText(debugImage_, text, cv::Point(10, 30),
+                cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 255), 2);
+}
